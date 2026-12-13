@@ -75,21 +75,180 @@ void draw_game(int hunter, int duck, int duckOn, int shot, int shotLvl, int kill
     printf("  Iranyitas: [A] Balra | [D] Jobbra | [SPACE] Loves | [Q] Kilepes\n");
 
 }
+    
+//5.SzM Egy játék eredményének hozzáfűzése az eredményfájlhoz
+//-----------------------------------------------------------------------------------------------
+static void save_result(const char *playerName,int difficulty,int killed,int shown)
+{
+    /* Az "a" mód a fájl végére ír, a korábbi eredményeket megtartja. */
+    FILE *file = fopen("eredmenyek.txt", "a");
 
-int main(int argc, char * argv[]) {
-    // Megnézzük, hogy indításkor megadtuk-e a soros port nevét (pl. ./kacsavadasz /dev/ttyACM0)
-    // Az argc a paraméterek száma (1 a program neve + 1 a port neve = 2)
-    if (argc < 2) {
-        char s[] = "Hasznalat: ./kacsavadasz /dev/ttyACM0\n";
-        write(STDERR_FILENO, (s), strlen(s));
-        exit(EXIT_FAILURE);
+    if (file == NULL) {
+        perror("eredmenyek.txt");
+        return;
     }
 
-    // 1. SOROS PORT MEGNYITÁSA
+    fprintf(file, "%s;%d;%d;%d\n",
+            playerName, difficulty, killed, shown);
+
+    fclose(file);
+}
+//-----------------------------------------------------------------------------------------------
+
+
+
+//6.SzM Az elmentett eredmények beolvasása és táblázatos kiírása
+//-----------------------------------------------------------------------------------------------
+static void show_results(void)
+{
+    FILE *file = fopen("eredmenyek.txt", "r");
+
+    if (file == NULL) {
+        printf("Meg nincs elmentett eredmeny.\n");
+        return;
+    }
+
+    char line[128];
+    char playerName[50];
+    int difficulty;
+    int killed;
+    int shown;
+
+    printf("\nEredmenyek:\n");
+    printf("%-20s | Nehezseg | Talalat | Megjelent\n", "Jatekos");
+    printf("---------------------+----------+---------+----------\n");
+
+    /* Soronként olvassuk be a játékos nevét és a három számot. */
+    while (fgets(line, sizeof(line), file) != NULL) {
+        if (sscanf(line, "%49[^;];%d;%d;%d",
+                   playerName, &difficulty, &killed, &shown) == 4) {
+            printf("%-20s | %8d | %7d | %9d\n",
+                   playerName, difficulty, killed, shown);
+        }
+    }
+
+    fclose(file);
+}
+//-----------------------------------------------------------------------------------------------
+
+
+
+
+    //1. SzM Súgófüggvény
+    //-----------------------------------------------------------------------------------------------
+    static void print_usage(const char *program_name)
+    {
+        printf("Hasznalat: %s -p <soros_port> -d <1-4> [-h]\n", program_name);
+        printf("  -p <soros_port>  A Gecko soros portja\n");
+        printf("  -d <1-4>         Nehezsegi szint\n");
+        printf("  -h               A sugo kiirasa\n");
+    }
+    //-----------------------------------------------------------------------------------------------
+    
+    
+    
+    int main(int argc, char * argv[]) {
+
+    //2.SzM Parancssori kapcsolók feldolgozása
+    //-------------------------------------------------------------------------------------------------
+    /* A soros port neve; kezdetben nincs megadva. */
+    const char *serialPort = NULL;
+
+    /* A nehézség szintje; a 0 azt jelzi, hogy még nincs beállítva. */
+    int difficulty = 0;
+
+    /* Ebben tároljuk az éppen feldolgozott kapcsolót. */
+    int opt;
+
+    /*
+    * A getopt sorban feldolgozza a parancssori kapcsolókat.
+    * A "p:" és "d:" után kötelező értéket megadni,
+    * a "h" kapcsoló viszont nem kér értéket.
+    * A ciklus akkor ér véget, ha nincs több kapcsoló.
+    */
+    while ((opt = getopt(argc, argv, "p:d:h")) != -1) {
+        switch (opt) {
+        case 'p':
+            /* A -p utáni érték (optarg) a soros port neve. */
+            serialPort = optarg;
+            break;  /* Kilép a switch-ből, majd jöhet a következő kapcsoló. */
+
+        case 'd':
+            /*
+            * Ellenőrizzük, hogy a megadott nehézség egyetlen karakterből
+            * áll-e, és az 1, 2, 3 vagy 4 értékek egyike-e.
+            */
+            if (strlen(optarg) != 1 ||
+                optarg[0] < '1' || optarg[0] > '4') {
+                /* Hibás érték esetén kiírjuk a hibaüzenetet és a súgót. */
+                fprintf(stderr, "A nehezseg 1 es 4 kozotti szam legyen.\n");
+                print_usage(argv[0]);
+                return EXIT_FAILURE;  /* Hibával befejezi a programot. */
+            }
+
+            /* A karakterként kapott számot egész számmá alakítjuk. */
+            difficulty = optarg[0] - '0';
+            break;
+
+        case 'h':
+            /* A -h kapcsoló kiírja a használati útmutatót. */
+            print_usage(argv[0]);
+            return EXIT_SUCCESS;  /* Sikeresen befejezi a programot. */
+
+        default:
+            /* Ismeretlen vagy hibás kapcsoló esetén kiírjuk a súgót. */
+            print_usage(argv[0]);
+            return EXIT_FAILURE;  /* Hibával befejezi a programot. */
+        }
+    }
+    //-----------------------------------------------------------------------------------------------
+    
+    //3.SzM diff levele ellenőrzése
+    //-----------------------------------------------------------------------------------------------
+    if (difficulty == 0) {
+        fprintf(stderr, "Hianyzik a nehezsegi szint megadasa.\n");
+        print_usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+    //-----------------------------------------------------------------------------------------------
+    
+    //-----------------------------------------------------------------------------------------------
+     if (serialPort == NULL) {
+            fprintf(stderr, "Hianyzik a soros port megadasa.\n");
+            print_usage(argv[0]);
+            return EXIT_FAILURE;
+    }
+    //-----------------------------------------------------------------------------------------------    
+    
+    //4.SzM Játékos nevének felvétele
+    //-----------------------------------------------------------------------------------------------
+    /* Legfeljebb 49 karakteres játékosnevet tárolunk. */
+    char playerName[50];
+
+    printf("Jatekos neve: ");
+
+    /* A nevet egy teljes sorból olvassuk be. */
+    if (fgets(playerName, sizeof(playerName), stdin) == NULL) {
+        fprintf(stderr, "Nem sikerult beolvasni a nevet.\n");
+        return EXIT_FAILURE;
+    }
+
+    /* Levágjuk a fgets által beolvasott sortörést. */
+    playerName[strcspn(playerName, "\n")] = '\0';
+
+    /* Üres névvel ne induljon el a játék. */
+    if (playerName[0] == '\0') {
+        fprintf(stderr, "A nev nem lehet ures.\n");
+        return EXIT_FAILURE;
+    }
+    //-----------------------------------------------------------------------------------------------
+    
+    
+    // 1. SOROS PORT MEGNYITÁSA                Ebben az fg-ben kicseréltem az argv[1]-et serialPort-ra
     // Linuxban minden fájl, így a soros portot is az open()-nel nyitjuk meg írásra és olvasásra (O_RDWR).
-    int fd = open(argv[1], O_RDWR);
+    int fd = open(serialPort, O_RDWR);
     if (fd == -1) {
-        perror(argv[1]); // Ha nem sikerült (pl. nincs jogosultság vagy nincs bedugva), kiírja a hibát
+        perror(serialPort); // Ha nem sikerült (pl. nincs jogosultság vagy nincs bedugva), kiírja a hibát
         exit(EXIT_FAILURE);
     }
 
@@ -100,8 +259,10 @@ int main(int argc, char * argv[]) {
         perror("TCGETS2");
         exit(EXIT_FAILURE);
     }
-
-    serial.c_cflag = CS8 | CREAD | CLOCAL; // 8 adatbit (CS8), vétel engedélyezése (CREAD), helyi vonal (CLOCAL)
+//-----------------------------------------------------------------------------------------------
+    serial.c_cflag = BOTHER | CS8 | CREAD | CLOCAL; // 8 adatbit (CS8), vétel engedélyezése (CREAD), helyi vonal (CLOCAL)
+//-----------------------------------------------------------------------------------------------
+        
     serial.c_iflag = 0;                    // Ne puffereljen és ne módosítson karaktereket! (Nyers mód)
     serial.c_oflag = 0;                    // Kimeneti átalakítások kikapcsolása (pont az menjen ki, amit írunk)
     serial.c_lflag = 0;                    // Sorpufferelés és visszhang kikapcsolása (fontos, különben késik!)
@@ -116,6 +277,20 @@ int main(int argc, char * argv[]) {
         exit(EXIT_FAILURE);
     }
 
+    //6.SzM Linux-programnak kell elküldenie a -d kapcsoló értékét
+    //-----------------------------------------------------------------------------------------------
+    /* Az egész számot ('1'–'4') UART-on küldhető karakterré alakítjuk. */
+    char difficultyChar = '0' + difficulty;
+
+    /* Elküdjük az egykarakteres nehézségi értéket a Geckónak. */
+    if (write(fd, &difficultyChar, 1) != 1) {
+        perror("difficulty kuldese");
+        close(fd);
+        return EXIT_FAILURE;
+    }
+    //-----------------------------------------------------------------------------------------------
+
+
     // 3. BILLENTYŰZET BEÁLLÍTÁSA (hogy ne kelljen Entert nyomni a gombok után)
     // Alapból a terminál vár az Enterre (ICANON) és kiírja a leütött betűt (ECHO).
     // Ezt a kettőt kikapcsoljuk, hogy játék közben azonnal vegye a gombokat és ne rondítsa el a rajzot.
@@ -128,6 +303,9 @@ int main(int argc, char * argv[]) {
     // a &= (bitenkénti ÉS) pedig lenullázza ezt a két kapcsolót, miközben minden más beállítást érintetlenül hagy.
     kb.c_lflag &= ~(ICANON | ECHO);        // Kinullázzuk az ICANON és az ECHO kapcsolókat bitmaszkkal
     ioctl(STDIN_FILENO, TCSETS2, &kb);     // Élesítjük, a program végén majd visszaállítjuk
+
+
+    
 
     // 4. POLL() ELŐKÉSZÍTÉSE (egyszerre két bemenetre figyelünk)
     // A poll() egyszerre figyeli a billentyűzetet (0) és a Geckót (fd).
@@ -190,6 +368,10 @@ int main(int argc, char * argv[]) {
                     // Ha "@o ..." jött (Game Over a 25. kacsa után), kiírjuk az eredményt és kilépünk:
                     else if (sscanf(line, "@o %d,%d", &killed, &shown) == 2) {
                         printf("\n*** JATEK VEGE! Vegeredmeny: %d / %d ***\n", killed, shown);
+                        //-------------------------------------------------------------------------
+                        save_result(playerName, difficulty, killed, shown);
+                        show_results();
+                        //-------------------------------------------------------------------------
                         break;
                     }
                 } else if (idx < MAX_LEN) {
