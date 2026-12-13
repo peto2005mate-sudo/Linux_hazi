@@ -5,6 +5,7 @@
 #include "caplesense.h"   // Kapacitív érintőcsúszka kezeléséhez
 #include "em_gpio.h"      // Nyomógombok állapotának beolvasásához
 #include "segmentlcd.h"   // Szegmenses LCD vezérléséhez
+#include "uart_linux.h"   // Elérhetővé teszi az UART_Comm_TryReadChar() függvény deklarációját
 
 /****************************************************************************
  * FUNCTIONS (Játéklogikai segédfüggvények)
@@ -24,8 +25,25 @@ int game_setup(void){
   SegmentLCD_Write("dIFFLVL");
   SegmentLCD_Number(diffLvl);
 
+  uint8_t cmd; // Ebben tároljuk a Linuxról érkező karaktert.
+
   // Várakozunk, amíg a PB1 gombot (Port B, Pin 10) le nem nyomják (active-low -> lenyomva 0)
   while(GPIO_PinInGet(gpioPortB, 10) != 0){
+
+   // LINUXRÓL ÉRKEZŐ NEHÉZSÉGI SZINT FELDOLGOZÁSA
+    // A soros porton kapott '1'–'4' karaktert nehézségi szintté alakítja,
+    // majd megjeleníti a kiválasztott értéket a Gecko LCD-kijelzőjén.
+    //-----------------------------------------------------------------------------------
+      if (UART_Comm_TryReadChar(&cmd)) { // Megnézzük, érkezett-e karakter a Linux felől.
+          if (cmd >= '1' && cmd <= '4') { // Ellenőrizzük, hogy a karakter 1, 2, 3 vagy 4.
+              diffLvl = cmd - '0'; // Beállítjuk a Linuxról kapott nehézségi szintet.
+              SegmentLCD_Number(diffLvl); // Megjelenítjük a kiválasztott szintet a Gecko kijelzőjén.
+          } // Lezárjuk a nehézségi érték ellenőrzését.
+      } // Lezárjuk a Linuxról érkező karakter feldolgozását.
+    //-----------------------------------------------------------------------------------
+
+
+    
       // Csúszka pozíciójának lekérdezése (0..48 között ad értéket, érintés nélkül -1)
       sliderPos = CAPLESENSE_getSliderPosition();
 
