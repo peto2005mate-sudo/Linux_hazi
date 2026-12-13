@@ -40,8 +40,8 @@ SegmentLCD_UpperCharSegments_TypeDef upperCharSegments[SEGMENT_LCD_NUM_OF_UPPER_
 SegmentLCD_LowerCharSegments_TypeDef lowerCharSegments[SEGMENT_LCD_NUM_OF_LOWER_CHARS];
 
 int diffLvl = 0;          // Kiválasztott nehézségi szint (1..4)
-
-int sliderPos;            // Nyers csúszka pozíció (0..48 vagy -1)
+//----------------
+int sliderPos = 0;            // Nyers csúszka pozíció (0..48 vagy -1)
 int sliderDownsc = 0;     // Leskálázott vadász pozíció (0..6, alapból a bal szélen)
 
 int duckPos = -1;         // Aktuális kacsa pozíciója (0..6), -1 kezdetben
@@ -152,16 +152,7 @@ void app_process_action(void)
   }
 
 
-  // LINUX PARANCSOK FELDOLGOZÁSA
-    uint8_t cmd;
-    bool linuxShoot = false;
-
-    if (UART_Comm_TryReadChar(&cmd)) {
-        if (cmd == 'L' && sliderDownsc > 0) sliderDownsc--;
-        if (cmd == 'R' && sliderDownsc < 6) sliderDownsc++;
-        if (cmd == 'S') linuxShoot = true;
-    }
-
+  
 
 
   // 3. VADÁSZ POZÍCIÓJÁNAK BEOLVASÁSA (CSÚSZKA)
@@ -175,7 +166,18 @@ void app_process_action(void)
           sliderDownsc = 6;         // Felső korlát védelme
       }
   }
+  
+  // LINUX PARANCSOK FELDOLGOZÁSA
+    uint8_t cmd;
+    bool linuxShoot = false;
 
+    if (UART_Comm_TryReadChar(&cmd)) {
+        if (cmd == 'L' && sliderDownsc > 0) sliderDownsc--;
+        if (cmd == 'R' && sliderDownsc < 6) sliderDownsc++;
+        if (cmd == 'S') linuxShoot = true;
+    }
+
+  
   // Vadász megjelenítése: az adott karakter legalsó vízszintes ('d') szegmense
   lowerCharSegments[sliderDownsc].d = 1;
 
@@ -267,7 +269,9 @@ void app_process_action(void)
            shotLevel,
            killedDucks,
            shownDucks);
-
+    //------------------------
+      fflush(stdout); // Azonnal továbbítja az üzenetet a soros kapcsolaton.
+    //------------------------
 
   SegmentLCD_LowerSegments(lowerCharSegments);   // Összeállított alsó szegmenskép kiküldése az LCD-re
   killedShownRatio(killedDucks, shownDucks);     // Pontszám frissítése a jobb felső kijelzőn
