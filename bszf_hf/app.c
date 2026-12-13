@@ -27,16 +27,23 @@
 #include "gamefunctions.h"         // Saját játéklogikai függvények
 #include <stdlib.h>                // srand() véletlenszám-generátor inicializáláshoz
 
+//LINUX programhoz:
+#include <stdio.h>
+#include "uart_linux.h"
+
 /******************************************************************************
  * GLOBÁLIS VÁLTOZÓK
  ******************************************************************************/
+
 // LCD felső és alsó karaktersorának szegmens-tömbjei (7-7 karakter)
 SegmentLCD_UpperCharSegments_TypeDef upperCharSegments[SEGMENT_LCD_NUM_OF_UPPER_CHARS];
 SegmentLCD_LowerCharSegments_TypeDef lowerCharSegments[SEGMENT_LCD_NUM_OF_LOWER_CHARS];
 
 int diffLvl = 0;          // Kiválasztott nehézségi szint (1..4)
+
 int sliderPos;            // Nyers csúszka pozíció (0..48 vagy -1)
 int sliderDownsc = 0;     // Leskálázott vadász pozíció (0..6, alapból a bal szélen)
+
 int duckPos = -1;         // Aktuális kacsa pozíciója (0..6), -1 kezdetben
 int duckVisible = 0;      // Hátralévő idő (50 ms-os ciklusokban), amíg az élő kacsa látszik
 int duckPosBefore;        // Előző kacsa pozíciója (hogy ne ugyanoda kerüljön)
@@ -44,11 +51,14 @@ int hitDuckPos;           // Az eltalált kacsa pozíciója a villogtatáshoz
 int hitToggleTime = 0;    // Hátralévő idő (ciklusokban) az eltalált kacsa villogásához
 int killedDucks = 0;      // Eltalált kacsák számlálója
 int shownDucks = 0;       // Összes megjelent kacsa számlálója (max 25)
+
 int wasPushed = 1;        // Előző ciklusbeli gombállapot (1 = felengedve, élérzékeléshez!)
 int isPushed = 1;         // Aktuális gombállapot (1 = felengedve, 0 = lenyomva)
 int shotPos;              // Annak a mezőnek az indexe (0..6), ahová lőttünk
 int shotVisible = 0;      // Hátralévő idő (ciklusokban) a lövés animációjához
-volatile uint32_t msTicks; // Ezredmásodperces rendszeridő számláló (SysTick megszakítás növeli)
+
+// Ezredmásodperces rendszeridő számláló (SysTick megszakítás növeli)
+volatile uint32_t msTicks;
 
 /**
  * SysTick megszakításkezelő rutin (1 ms-onként fut le).
@@ -59,12 +69,13 @@ void SysTick_Handler(void)
 }
 
 /**
- * Blokkoló késleltető függvény ezredmásodpercben.
- * dlyTicks Késleltetés hossza ms-ban
+ *  Blokkoló késleltető függvény ezredmásodpercben.
+ *  dlyTicks Késleltetés hossza ms-ban
  */
 void Delay(uint32_t dlyTicks)
 {
   uint32_t curTicks;
+
   curTicks = msTicks;
   // Megvárjuk, amíg az msTicks számláló eléri a kívánt különbséget
   while ((msTicks - curTicks) < dlyTicks) ;
@@ -78,6 +89,10 @@ void app_init(void)
   // Szegmenses LCD és kapacitív csúszka inicializálása (boost kikapcsolva)
   SegmentLCD_Init(false);
   CAPLESENSE_Init(false);
+
+  //LINUXHOZ UART CONFIG
+  UART_Comm_Init();
+
 
   // SysTick időzítő beállítása 1 kHz-re (1 ms-os periódusidő)
   if (SysTick_Config(CMU_ClockFreqGet(cmuClock_CORE) / 1000)) {
@@ -98,9 +113,10 @@ void app_init(void)
   srand(msTicks);
 
   // Visszaszámlálás a játék indítása előtt: 3333 -> 2222 -> 1111 (1-1 mp-ig)
-  for(int i=3333; i != 0; i--){
+  int i = 3333;
+  while(i != 0){
       SegmentLCD_Number(i);
-      i = i - 1110; // A ciklusvégi i-- miatt összesen 1111-gyel csökken
+      i = i-1111;
       Delay(1000);
   }
   SegmentLCD_NumberOff();
@@ -123,6 +139,9 @@ void app_process_action(void)
   // 2. JÁTÉK VÉGE (GAME OVER) ELLENŐRZÉS
   // Ha már megjelent 25 kacsa, az utolsó is eltűnt, és a találati villogás is lezajlott:
   if(shownDucks == 25 && duckVisible <= 0 && hitToggleTime == 0){
+
+      printf("@o %d,%d\n", killedDucks, shownDucks); // <--- Szólunk a Linuxnak, hogy vége!
+
       SegmentLCD_AllOff();                       // Minden szegmens törlése
       SegmentLCD_Symbol(LCD_SYMBOL_COL10, 1);    // Kettőspont visszakapcsolása
       killedShownRatio(killedDucks, shownDucks); // Végeredmény kiírása
@@ -132,8 +151,22 @@ void app_process_action(void)
       }
   }
 
+
+  // LINUX PARANCSOK FELDOLGOZÁSA
+    uint8_t cmd;
+    bool linuxShoot = false;
+
+    if (UART_Comm_TryReadChar(&cmd)) {
+        if (cmd == 'L' && sliderDownsc > 0) sliderDownsc--;
+        if (cmd == 'R' && sliderDownsc < 6) sliderDownsc++;
+        if (cmd == 'S') linuxShoot = true;
+    }
+
+
+
   // 3. VADÁSZ POZÍCIÓJÁNAK BEOLVASÁSA (CSÚSZKA)
   sliderPos = CAPLESENSE_getSliderPosition();
+
   // Csak akkor frissítjük a vadász helyét, ha megérintettük a csúszkát (sliderPos >= 0).
   // Ha elengedjük, a vadász az utolsó ismert pozícióban (sliderDownsc) marad!
   if(sliderPos >= 0){
@@ -142,6 +175,7 @@ void app_process_action(void)
           sliderDownsc = 6;         // Felső korlát védelme
       }
   }
+
   // Vadász megjelenítése: az adott karakter legalsó vízszintes ('d') szegmense
   lowerCharSegments[sliderDownsc].d = 1;
 
@@ -151,6 +185,7 @@ void app_process_action(void)
       duckPosBefore = duckPos;
       duckPos = getDuckPos(duckPosBefore); // Új hely sorsolása (nem lehet ugyanaz)
       shownDucks++;                        // Megjelent kacsák számlálójának növelése
+
       // Nehézségi szinttől függően beállítjuk, hány 50 ms-os ciklusig él a kacsa
       switch(diffLvl){
         case 1: duckVisible = 20; break;    // 20 * 50 ms = 1000 ms (1.0 mp)
@@ -162,11 +197,16 @@ void app_process_action(void)
 
   // 5. LÖVÉS ÉS TALÁLAT ELLENŐRZÉS (PB0 GOMB - ÉLÉRZÉKELÉSSEL)
   isPushed = GPIO_PinInGet(gpioPortB, 9); // PB0 beolvasása (0 = lenyomva)
+
   // Lefutó él detektálása (most 0, de az előző ciklusban még 1 volt).
   // Ez akadályozza meg, hogy a gomb folyamatos nyomva tartásával "géppuskázni" lehessen!
-  if(isPushed == 0 && wasPushed != 0){
+
+
+  //LINUXHOZ linuxShoot feltetel ha a linux felol jott loves gomb
+  if((isPushed == 0 && wasPushed != 0) || linuxShoot){
       shotPos = sliderDownsc;  // Lövés oszlopának rögzítése
       shotVisible = 6;         // Lövés animáció hossza (6 * 50 ms = 300 ms)
+
       // Találat feltételei:
       // 1) A kacsa még él (duckVisible > 0)
       // 2) Nem egy már eltalált kacsa villog éppen (hitToggleTime == 0)
@@ -201,14 +241,37 @@ void app_process_action(void)
           lowerCharSegments[hitDuckPos].a = 1; // Felső vízszintes ('a') szegmens
       }
       hitToggleTime--;
+
   } else if(duckVisible > 0){
       // Élő kacsa folyamatos megjelenítése a felső vízszintes ('a') szegmensen
       lowerCharSegments[duckPos].a = 1;
       duckVisible--; // Hátralévő élettartam csökkentése
   }
 
-  // 8. HARDVER FRISSÍTÉSE ÉS IDŐZÍTÉSE
+  // 8. HARDVER FRISSÍTÉSE ÉS IDŐZÍTÉS
+
+  // Megnézzük, mit rajzoltunk ki az LCD-re, és ugyanazt küldjük el a Linuxnak:
+    int duckOn = 0;
+    if (duckPos >= 0 && lowerCharSegments[duckPos].a == 1) {
+        duckOn = 1; // Ha az LCD-n világít a kacsa szegmense (akár él, akár villog), akkor 1
+    }
+    int shotLevel = 0; // 0 = nincs lövés
+    if (lowerCharSegments[shotPos].p) shotLevel = 1; // alsó lövés szegmens
+    if (lowerCharSegments[shotPos].j) shotLevel = 2; // felső lövés szegmens
+
+    printf("@p %d,%d,%d,%d,%d,%d,%d\n",
+           sliderDownsc,
+           duckPos,
+           duckOn,
+           shotPos,
+           shotLevel,
+           killedDucks,
+           shownDucks);
+
+
   SegmentLCD_LowerSegments(lowerCharSegments);   // Összeállított alsó szegmenskép kiküldése az LCD-re
   killedShownRatio(killedDucks, shownDucks);     // Pontszám frissítése a jobb felső kijelzőn
   Delay(50);                                     // 50 ms várakozás (ez határozza meg a játék sebességét)
 }
+
+
